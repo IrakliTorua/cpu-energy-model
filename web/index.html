@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>პროცესორის ენერგიის მოხმარების შეფასება</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #191919; --ink2: #5f5f5f; --line: #e4e4e0;
+    --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --warn: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", "Noto Sans Georgian", "Sylfaen", system-ui, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 18px 28px 6px; }
+  header h1 { margin: 0; font-size: 21px; font-weight: 600; }
+  header p { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
+  .wrap { display: grid; grid-template-columns: 300px 1fr; gap: 18px; padding: 14px 28px 28px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .controls h2, .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--ink2); }
+  .ctl { margin-bottom: 14px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .ctl label b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--c1); }
+  select { width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: -4px 0 12px; }
+  .hint { font-size: 12px; color: var(--ink2); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .presets button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 8px;
+                    font: inherit; font-size: 12px; cursor: pointer; }
+  .presets button:hover { border-color: var(--c1); }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: 12px; color: var(--ink2); }
+  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .u { font-size: 12px; color: var(--ink2); margin-left: 2px; }
+  .warn { display: none; background: #fdecea; color: var(--warn); border: 1px solid #f5c6c0;
+          border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+  .grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  .grid2 .panel.full { grid-column: 1 / -1; }
+  canvas { width: 100% !important; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink2); font-weight: 600; }
+  .formula { font-family: Consolas, monospace; font-size: 12px; background: #f3f3f1; border-radius: 6px;
+             padding: 8px 10px; line-height: 1.7; color: var(--ink); }
+  @media (max-width: 1100px) { .wrap { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(3, 1fr); }
+                               .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>პროცესორის ენერგიის მოხმარების შეფასება</h1>
+  <p>Dynamic + Static Power · DVFS · Energy–Delay Trade-off — შეცვალეთ ძაბვა, სიხშირე და Activity Factor და ნახეთ შედეგი რეალურ დროში</p>
+</header>
+
+<div class="wrap">
+  <aside class="panel controls">
+    <h2>პარამეტრები</h2>
+    <div class="ctl">
+      <label>ძაბვა V <b id="vVal"></b></label>
+      <input id="v" type="range" min="0.40" max="1.20" step="0.01" value="1.00">
+    </div>
+    <div class="check"><input id="auto" type="checkbox" checked><label for="auto">f = f<sub>max</sub>(V) (DVFS)</label></div>
+    <div class="ctl">
+      <label>სიხშირე f <b id="fVal"></b></label>
+      <input id="f" type="range" min="0.10" max="4.00" step="0.01" value="3.00" disabled>
+      <div class="hint">f<sub>max</sub> ამ ძაბვაზე: <span id="fmax"></span></div>
+    </div>
+    <div class="ctl">
+      <label>Activity Factor α <b id="aVal"></b></label>
+      <input id="a" type="range" min="0.01" max="0.50" step="0.01" value="0.15">
+    </div>
+    <div class="ctl">
+      <label>ტემპერატურა T <b id="tVal"></b></label>
+      <input id="t" type="range" min="25" max="100" step="1" value="50">
+    </div>
+    <div class="ctl">
+      <label>CPI <b id="cpiVal"></b></label>
+      <input id="cpi" type="range" min="0.5" max="4" step="0.1" value="1.0">
+    </div>
+    <div class="ctl">
+      <label>დატვირთვის ტიპი</label>
+      <div class="presets" id="presets"></div>
+      <div class="hint" style="margin-top:6px">პროგრამა: 10<sup>9</sup> ინსტრუქცია</div>
+    </div>
+    <h2 style="margin-top:18px">მოდელი</h2>
+    <div class="formula">
+      P<sub>dyn</sub> = α·C·V²·f<br>
+      P<sub>static</sub> = V·I<sub>leak</sub>(V,T)<br>
+      f<sub>max</sub> = K·(V−V<sub>th</sub>)<sup>1.3</sup>/V<br>
+      t = N·CPI / f<br>
+      E = (P<sub>dyn</sub>+P<sub>static</sub>)·t<br>
+      EDP = E·t
+    </div>
+    <div class="hint" style="margin-top:8px">C = 44 nF, V<sub>th</sub> = 0.35 V, I<sub>leak</sub>(1 V, 50°C) = 5 A, გაჟონვა ორმაგდება ყოველ 20°C-ზე</div>
+  </aside>
+
+  <main>
+    <div class="warn" id="warn">⚠ Timing violation: მითითებული სიხშირე აღემატება f<sub>max</sub>(V)-ს. რეალური წრედი ამ რეჟიმში შეცდომებს დაუშვებს.</div>
+    <div class="tiles">
+      <div class="tile"><div class="k">P<sub>dyn</sub></div><div><span class="v" id="pd"></span><span class="u">W</span></div></div>
+      <div class="tile"><div class="k">P<sub>static</sub></div><div><span class="v" id="ps"></span><span class="u">W</span></div></div>
+      <div class="tile"><div class="k">P<sub>total</sub></div><div><span class="v" id="pt"></span><span class="u">W</span></div></div>
+      <div class="tile"><div class="k">შესრულების დრო</div><div><span class="v" id="tm"></span><span class="u">s</span></div></div>
+      <div class="tile"><div class="k">ენერგია E</div><div><span class="v" id="en"></span><span class="u">J</span></div></div>
+      <div class="tile"><div class="k">EDP</div><div><span class="v" id="edp"></span><span class="u">J·s</span></div></div>
+    </div>
+
+    <div class="grid2">
+      <section class="panel">
+        <h2>Energy–Delay მრუდი</h2>
+        <canvas id="edChart" height="260"></canvas>
+      </section>
+      <section class="panel">
+        <h2>სიმძლავრე ძაბვის მიხედვით (f = f<sub>max</sub>)</h2>
+        <canvas id="pChart" height="260"></canvas>
+      </section>
+      <section class="panel">
+        <h2>ენერგიის შემადგენლები ძაბვის მიხედვით</h2>
+        <canvas id="eChart" height="230"></canvas>
+      </section>
+      <section class="panel">
+        <h2>ოპტიმალური სამუშაო წერტილები</h2>
+        <table id="optTable"></table>
+        <div class="hint" style="margin-top:8px">რაც უფრო მეტ წონას ვაძლევთ დროს (E → EDP → ED²P), მით უფრო მაღალი ძაბვაა ოპტიმალური.</div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="vendor/chart.umd.js"></script>
+<script src="model.js"></script>
+<script>
+const M = window.EnergyModel, CPU = M.DEFAULT_CPU, N = 1e9;
+const C1 = "#257de0", C2 = "#f47230", C3 = "#00b894", C4 = "#f2a600", INK = "#191919", INK2 = "#5f5f5f", GRID = "#ececea";
+const PRESETS = [
+  { name: "idle-loop", a: 0.05, cpi: 1.0 }, { name: "integer", a: 0.15, cpi: 1.0 },
+  { name: "memory", a: 0.10, cpi: 2.5 }, { name: "float/SIMD", a: 0.30, cpi: 0.8 },
+];
+const $ = (id) => document.getElementById(id);
+const fmt = (x, d = 2) => x.toFixed(d);
+
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+Chart.defaults.font.size = 11;
+Chart.defaults.color = INK2;
+Chart.defaults.animation = false;
+
+const axis = (title, extra = {}) => ({ title: { display: true, text: title, color: INK2 },
+  grid: { color: GRID }, border: { color: GRID }, ...extra });
+
+const labelPlugin = {
+  id: "optLabels",
+  afterDatasetsDraw(chart) {
+    const meta = chart.getDatasetMeta(2), ctx = chart.ctx;
+    ctx.save(); ctx.font = "11px " + Chart.defaults.font.family; ctx.fillStyle = INK; ctx.textAlign = "center";
+    meta.data.forEach((el, i) => { const p = chart.data.datasets[2].data[i]; ctx.fillText(p.tag, el.x, el.y - 12); });
+    ctx.restore();
+  },
+};
+const edChart = new Chart($("edChart"), {
+  plugins: [labelPlugin],
+  type: "scatter",
+  data: { datasets: [
+    { label: "DVFS (V და f ერთად)", data: [], showLine: true, borderColor: C1, borderWidth: 2, pointRadius: 0 },
+    { label: "მხოლოდ f მცირდება (V ფიქსირებულია)", data: [], showLine: true, borderColor: C2, borderWidth: 2,
+      borderDash: [6, 4], pointRadius: 0 },
+    { label: "ოპტიმუმები", data: [], pointRadius: 6, pointBackgroundColor: "#fff", pointBorderColor: INK,
+      pointBorderWidth: 2, pointStyle: "rectRot" },
+    { label: "მიმდინარე წერტილი", data: [], pointRadius: 8, pointBackgroundColor: C3, pointBorderColor: "#fff",
+      pointBorderWidth: 2 },
+  ] },
+  options: {
+    plugins: { legend: { labels: { boxWidth: 14, usePointStyle: true } },
+      tooltip: { callbacks: { label: (c) => {
+        const p = c.raw; return `${p.tag ? p.tag + ": " : ""}V=${fmt(p.v)} V, f=${fmt(p.f / 1e9)} GHz, t=${fmt(p.x, 3)} s, E=${fmt(p.y)} J`; } } } },
+    scales: { x: axis("შესრულების დრო (s)", { type: "logarithmic" }), y: axis("ენერგია (J)", { beginAtZero: true }) },
+  },
+});
+
+const pChart = new Chart($("pChart"), {
+  type: "line",
+  data: { labels: [], datasets: [
+    { label: "P_static", data: [], borderColor: C2, backgroundColor: C2 + "55", fill: "origin", pointRadius: 0, borderWidth: 2 },
+    { label: "P_dyn (ზედ დაშენებული)", data: [], borderColor: C1, backgroundColor: C1 + "40", fill: "-1", pointRadius: 0, borderWidth: 2 },
+  ] },
+  options: {
+    interaction: { mode: "index", intersect: false },
+    plugins: { legend: { labels: { boxWidth: 14 } },
+      tooltip: { callbacks: { label: (c) => c.datasetIndex === 0 ? `P_static ${fmt(c.raw)} W`
+        : `P_total ${fmt(c.raw)} W` } } },
+    scales: { x: axis("ძაბვა (V)", { ticks: { maxTicksLimit: 9, maxRotation: 0 } }), y: axis("სიმძლავრე (W)", { stacked: false, beginAtZero: true }) },
+  },
+});
+
+const eChart = new Chart($("eChart"), {
+  type: "line",
+  data: { labels: [], datasets: [
+    { label: "E_total", data: [], borderColor: INK, borderWidth: 2, pointRadius: 0 },
+    { label: "E_dyn", data: [], borderColor: C1, borderWidth: 2, pointRadius: 0 },
+    { label: "E_static", data: [], borderColor: C2, borderWidth: 2, pointRadius: 0 },
+  ] },
+  options: {
+    interaction: { mode: "index", intersect: false },
+    plugins: { legend: { labels: { boxWidth: 14 } },
+      tooltip: { callbacks: { label: (c) => `${c.dataset.label} ${fmt(c.raw)} J` } } },
+    scales: { x: axis("ძაბვა (V), f = f_max(V)", { ticks: { maxTicksLimit: 9, maxRotation: 0 } }), y: axis("ენერგია (J)", { beginAtZero: true }) },
+  },
+});
+
+let preset = "integer";
+PRESETS.forEach((p) => {
+  const b = document.createElement("button");
+  b.textContent = `${p.name} (α=${p.a})`;
+  b.onclick = () => { $("a").value = p.a; $("cpi").value = p.cpi; preset = p.name; update(); };
+  $("presets").appendChild(b);
+});
+
+$("auto").onchange = () => { $("f").disabled = $("auto").checked; update(); };
+["v", "f", "a", "t", "cpi"].forEach((id) => $(id).addEventListener("input", update));
+
+function update() {
+  const v = +$("v").value, a = +$("a").value, T = +$("t").value, cpi = +$("cpi").value;
+  const fmax = M.fMax(CPU, v);
+  if ($("auto").checked) $("f").value = (fmax / 1e9).toFixed(2);
+  const f = $("auto").checked ? fmax : +$("f").value * 1e9;
+  const wl = { instructions: N, cpi, activity: a };
+  const r = M.evaluate(CPU, wl, v, f, T);
+
+  $("vVal").textContent = fmt(v) + " V";
+  $("fVal").textContent = fmt(f / 1e9) + " GHz";
+  $("fmax").textContent = fmt(fmax / 1e9) + " GHz";
+  $("aVal").textContent = fmt(a);
+  $("tVal").textContent = T + " °C";
+  $("cpiVal").textContent = fmt(cpi, 1);
+  $("pd").textContent = fmt(r.pDyn); $("ps").textContent = fmt(r.pStatic); $("pt").textContent = fmt(r.pTotal);
+  $("tm").textContent = fmt(r.time, 3); $("en").textContent = fmt(r.energy); $("edp").textContent = fmt(r.edp, 3);
+  $("warn").style.display = r.feasible ? "none" : "block";
+
+  const curve = M.dvfsCurve(CPU, wl, T);
+  const pt = (p, tag) => ({ x: p.time, y: p.energy, v: p.v, f: p.f, tag });
+  const freqOnly = [];
+  for (let i = 0; i <= 40; i++) freqOnly.push(pt(M.evaluate(CPU, wl, v, fmax * (0.1 + 0.9 * i / 40), T)));
+  const opts = [["energy", "მინ. ენერგია"], ["edp", "მინ. EDP"], ["ed2p", "მინ. ED²P"], ["time", "უსწრაფესი"]]
+    .map(([k, tag]) => ({ k, tag, p: M.optimum(curve, k) }));
+
+  edChart.data.datasets[0].data = curve.map((p) => pt(p));
+  edChart.data.datasets[1].data = freqOnly;
+  edChart.data.datasets[1].label = `მხოლოდ f მცირდება (V = ${fmt(v)} V)`;
+  edChart.data.datasets[2].data = opts.slice(0, 3).map((o) => pt(o.p, o.tag));
+  edChart.data.datasets[3].data = [pt(r, "მიმდინარე")];
+  edChart.data.datasets[3].pointBackgroundColor = r.feasible ? C3 : "#c0392b";
+  edChart.update();
+
+  const labels = curve.map((p) => fmt(p.v));
+  pChart.data.labels = labels;
+  pChart.data.datasets[0].data = curve.map((p) => p.pStatic);
+  pChart.data.datasets[1].data = curve.map((p) => p.pTotal);
+  pChart.update();
+  eChart.data.labels = labels;
+  eChart.data.datasets[0].data = curve.map((p) => p.energy);
+  eChart.data.datasets[1].data = curve.map((p) => p.eDyn);
+  eChart.data.datasets[2].data = curve.map((p) => p.eStatic);
+  eChart.update();
+
+  $("optTable").innerHTML = "<tr><th>კრიტერიუმი</th><th>V</th><th>f, GHz</th><th>t, s</th><th>E, J</th><th>P, W</th></tr>" +
+    opts.map(({ tag, p }) => `<tr><td>${tag}</td><td>${fmt(p.v)}</td><td>${fmt(p.f / 1e9)}</td><td>${fmt(p.time, 3)}</td>` +
+      `<td>${fmt(p.energy)}</td><td>${fmt(p.pTotal)}</td></tr>`).join("") +
+    `<tr><td><b>მიმდინარე</b></td><td>${fmt(r.v)}</td><td>${fmt(r.f / 1e9)}</td><td>${fmt(r.time, 3)}</td>` +
+    `<td>${fmt(r.energy)}</td><td>${fmt(r.pTotal)}</td></tr>`;
+}
+update();
+</script>
+</body>
+</html>
